@@ -1,0 +1,10 @@
+date.env
+.env
+.venv/
+__pycache__/
+*.pyc
+.idea/
+*.log
+out.log
+err.log
+server_out.txt

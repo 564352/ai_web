@@ -1,0 +1,633 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
+  <title>AI伴侣聊天</title>
+  <script src="https://unpkg.com/vue@3.4.21/dist/vue.global.js"></script>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    body {
+      font-family: -apple-system, "Microsoft YaHei", sans-serif;
+      color: #1f2937;
+    }
+    .container {
+      display: flex;
+      height: 100vh;
+    }
+    /* 左侧会话栏 */
+    .sidebar {
+      width: 260px;
+      background-color: #f3f4f6;
+      padding: 16px;
+      border-right: 1px solid #e5e7eb;
+      display: flex;
+      flex-direction: column;
+    }
+    .sidebar-title {
+      font-size: 15px;
+      font-weight: 500;
+      margin-bottom: 12px;
+    }
+    .new-session-btn {
+      width: 100%;
+      padding: 10px;
+      background: #3b82f6;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 14px;
+      margin-bottom: 16px;
+    }
+    .new-session-btn:disabled {
+      background: #9ca3af;
+      cursor: not-allowed;
+    }
+    .session-list {
+      flex: 1;
+      overflow-y: auto;
+    }
+    .session-item {
+      padding: 10px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+      margin-bottom: 6px;
+      font-size: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .session-item:hover {
+      background: #e5e7eb;
+    }
+    .session-item.active {
+      background: #dbeafe;
+      color: #1d4ed8;
+    }
+    .session-name {
+      flex: 1;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .del-btn {
+      flex-shrink: 0;
+      border: none;
+      background: transparent;
+      color: #9ca3af;
+      cursor: pointer;
+      font-size: 13px;
+      padding: 2px 6px;
+      border-radius: 4px;
+    }
+    .del-btn:hover {
+      background: #fee2e2;
+      color: #b91c1c;
+    }
+    .del-btn:disabled {
+      cursor: not-allowed;
+      opacity: 0.5;
+    }
+    .sidebar-empty {
+      font-size: 13px;
+      color: #6b7280;
+      padding: 8px 4px;
+    }
+    /* 主聊天区域 */
+    .main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+    }
+    .top-bar {
+      padding: 12px 20px;
+      border-bottom: 1px solid #eee;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .role-select {
+      padding: 6px 8px;
+      border-radius: 6px;
+      border: 1px solid #ccc;
+    }
+    .top-info {
+      font-size: 13px;
+      color: #6b7280;
+    }
+    .error-bar {
+      margin: 12px 20px 0;
+      padding: 10px 14px;
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+      color: #b91c1c;
+      border-radius: 8px;
+      font-size: 13px;
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .error-bar span {
+      flex: 1;
+      word-break: break-all;
+    }
+    .error-bar button {
+      border: none;
+      background: transparent;
+      color: #b91c1c;
+      cursor: pointer;
+      font-size: 16px;
+      line-height: 1;
+    }
+    .chat-box {
+      flex: 1;
+      padding: 20px;
+      overflow-y: auto;
+      background: #fafafa;
+    }
+    .msg-item {
+      margin-bottom: 16px;
+      display: flex;
+    }
+    .msg-item.user {
+      justify-content: flex-end;
+    }
+    .msg-bubble {
+      max-width: 60%;
+      padding: 10px 14px;
+      border-radius: 12px;
+      white-space: pre-wrap;
+      font-size: 14px;
+      line-height: 1.6;
+    }
+    .user .msg-bubble {
+      background: #3b82f6;
+      color: #fff;
+    }
+    .ai .msg-bubble {
+      background: #ffffff;
+      border: 1px solid #e5e7eb;
+    }
+    .msg-item.system {
+      justify-content: center;
+    }
+    .system .msg-bubble {
+      background: #f3f4f6;
+      color: #6b7280;
+      font-size: 13px;
+      border: none;
+      max-width: 80%;
+      text-align: center;
+    }
+    .input-area {
+      padding: 16px;
+      border-top: 1px solid #eee;
+      display: flex;
+      gap: 10px;
+    }
+    #msg-input {
+      flex: 1;
+      padding: 12px;
+      border-radius: 8px;
+      border: 1px solid #ccc;
+      outline: none;
+    }
+    .send-btn {
+      padding: 0 20px;
+      background: #3b82f6;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    .send-btn:disabled {
+      background: #9ca3af;
+      cursor: not-allowed;
+    }
+    /* 版本号徽章：用来确认浏览器里是不是最新的页面 */
+    .ver-badge {
+      margin-left: auto;
+      font-size: 12px;
+      color: #fff;
+      background: #10b981;
+      padding: 2px 8px;
+      border-radius: 10px;
+    }
+    /* 删除按钮的两段式确认 */
+    .del-btn.pending {
+      background: #dc2626;
+      color: #fff;
+    }
+    .modal-mask {
+      position: absolute;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.35);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 99;
+    }
+    .modal {
+      width: 320px;
+      background: #fff;
+      border-radius: 12px;
+      padding: 20px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+    }
+    .modal-title {
+      font-size: 15px;
+      font-weight: 500;
+      margin-bottom: 10px;
+    }
+    .modal-text {
+      font-size: 13px;
+      color: #4b5563;
+      line-height: 1.6;
+      word-break: break-all;
+    }
+    .modal-btns {
+      margin-top: 18px;
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+    }
+    .modal-btn {
+      padding: 8px 16px;
+      border-radius: 8px;
+      border: 1px solid #d1d5db;
+      background: #fff;
+      cursor: pointer;
+      font-size: 14px;
+    }
+    .modal-btn.danger {
+      background: #dc2626;
+      border-color: #dc2626;
+      color: #fff;
+    }
+    .modal-btn:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+  </style>
+</head>
+<body>
+<div id="app" class="container">
+  <!-- 左侧会话列表（唯一一份，带删除按钮） -->
+  <div class="sidebar">
+    <div class="sidebar-title">会话列表</div>
+    <button class="new-session-btn" @click="createNewSession" :disabled="creating">
+      {{ creating ? '创建中...' : '+ 新建对话' }}
+    </button>
+    <div class="session-list">
+      <div
+        class="session-item"
+        :class="{active: currentSessionId === item.id}"
+        v-for="item in sessionList"
+        :key="item.id"
+        @click="loadSessionMsg(item.id)"
+      >
+        <span class="session-name">{{ item.title }}</span>
+        <button
+          class="del-btn"
+          :class="{pending: pendingDelete === item.id}"
+          :disabled="deleting !== ''"
+          @click.stop="onDeleteClick(item.id)"
+        >
+          {{ deleting === item.id ? '删除中' : (pendingDelete === item.id ? '再点确认' : '删除') }}
+        </button>
+      </div>
+      <div class="sidebar-empty" v-if="!sessionList.length">暂无会话，点上方按钮新建</div>
+    </div>
+  </div>
+
+  <!-- 主聊天区域 -->
+  <div class="main">
+    <div class="top-bar">
+      <label>选择角色：</label>
+      <select v-model="selectedRoleId" class="role-select">
+        <option value="">--请选择角色--</option>
+        <option v-for="roleItem in roleList" :key="roleItem.id" :value="roleItem.id">
+          {{ roleItem.name }}（{{ roleItem.nick_name }}）
+        </option>
+      </select>
+      <span class="top-info" v-if="currentSessionId">当前会话：{{ currentSessionId }}</span>
+      <span class="top-info" v-if="sessionDetail.nick_name">｜ 伴侣：{{ sessionDetail.nick_name }}</span>
+      <span class="ver-badge">前端 v5</span>
+    </div>
+
+    <div class="error-bar" v-if="errorMsg">
+      <span>{{ errorMsg }}</span>
+      <button @click="errorMsg = ''">×</button>
+    </div>
+
+    <div class="chat-box" ref="chatBox">
+      <div class="msg-item" :class="msg.role" v-for="msg in msgList" :key="msg.seq">
+        <div class="msg-bubble">{{ msg.content }}</div>
+      </div>
+    </div>
+
+    <div class="input-area">
+      <input
+        id="msg-input"
+        v-model="inputText"
+        placeholder="请输入消息"
+        @keyup.enter="handleSend"
+      />
+      <button class="send-btn" @click="handleSend" :disabled="sending">
+        {{ sending ? '发送中...' : '发送' }}
+      </button>
+    </div>
+  </div>
+</div>
+
+<script>
+const { createApp, ref, computed, onMounted, nextTick } = Vue
+
+createApp({
+  setup(){
+    const BASE_URL = "http://127.0.0.1:8000"
+
+    const roleList = ref([])
+    const selectedRoleId = ref('')
+    const sessionList = ref([])
+    const currentSessionId = ref(null)
+    const sessionDetail = ref({})
+    const msgList = ref([])
+    const inputText = ref('')
+    const errorMsg = ref('')
+    const sending = ref(false)
+    const creating = ref(false)
+    const deleting = ref('')
+    const pendingDelete = ref('')
+    let pendingTimer = null
+    const chatBox = ref(null)
+
+    let seq = 0
+    const pushMsg = (role, content) => {
+      msgList.value.push({ seq: ++seq, role, content })
+      scrollToBottom()
+    }
+    const scrollToBottom = () => {
+      nextTick(() => {
+        if (chatBox.value) chatBox.value.scrollTop = chatBox.value.scrollHeight
+      })
+    }
+
+    // 统一请求封装：非 2xx 直接抛可读错误，避免后端出错时页面“毫无反应”
+    const request = async (path, options = {}) => {
+      // 加超时，避免后端不响应时前端状态永远卡住
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), 15000)
+      let res
+      try {
+        res = await fetch(`${BASE_URL}${path}`, { ...options, signal: controller.signal })
+      } catch (err) {
+        if (err.name === 'AbortError') {
+          throw new Error('请求超时（15 秒），后端没有响应，请检查服务是否卡死')
+        }
+        throw new Error(`连不上后端 ${BASE_URL}，请确认服务已启动（${err.message}）`)
+      } finally {
+        clearTimeout(timer)
+      }
+      const text = await res.text()
+      let data = null
+      try { data = text ? JSON.parse(text) : null } catch (e) { data = null }
+
+      if (!res.ok) {
+        const detail = data && (data.detail || data.message)
+        const msg = Array.isArray(detail)
+          ? detail.map(d => `${d.loc ? d.loc.join('.') + ' ' : ''}${d.msg}`).join('；')
+          : (detail || `请求失败（HTTP ${res.status}）`)
+        const err = new Error(typeof msg === 'string' ? msg : JSON.stringify(msg))
+        err.status = res.status
+        throw err
+      }
+      return data
+    }
+
+    // 当前选中角色的完整信息，新建会话需要它的 nick_name / nature
+    const selectedRole = computed(() =>
+      roleList.value.find(r => String(r.id) === String(selectedRoleId.value)) || null
+    )
+
+    // 1. 角色列表 GET /role/list，data 为对象数组
+    const fetchRoleList = async () => {
+      try {
+        const result = await request('/role/list')
+        if (result && result.code === 200) {
+          roleList.value = result.data || []
+        } else {
+          errorMsg.value = `角色列表返回异常：${(result && result.message) || JSON.stringify(result)}`
+        }
+      } catch (err) {
+        console.error('角色列表加载失败：', err)
+        errorMsg.value = `角色列表加载失败：${err.message}`
+      }
+    }
+
+    // 2. 会话列表 GET /session，data 为字符串数组，包装成 {id, title}
+    const getSessionList = async () => {
+      try {
+        const result = await request('/session')
+        if (result && result.code === 200) {
+          const list = result.data || []
+          sessionList.value = list.map(name => ({ id: name, title: name }))
+        } else {
+          errorMsg.value = `会话列表返回异常：${(result && result.message) || JSON.stringify(result)}`
+        }
+      } catch (err) {
+        console.error('会话列表加载失败：', err)
+        errorMsg.value = `会话列表加载失败：${err.message}`
+      }
+    }
+
+    // 3. 新建会话 POST /session，body 传 nick_name 与 nature，data 为 session_name
+    const createNewSession = async () => {
+      if (!selectedRole.value) {
+        errorMsg.value = '请先选择一个角色，再新建对话'
+        return
+      }
+      creating.value = true
+      try {
+        const result = await request('/session', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            nick_name: selectedRole.value.nick_name,
+            nature: selectedRole.value.nature
+          })
+        })
+        if (result && result.code === 200) {
+          currentSessionId.value = result.data
+          sessionDetail.value = {
+            nick_name: selectedRole.value.nick_name,
+            nature: selectedRole.value.nature
+          }
+          msgList.value = []
+          pushMsg('system', `已创建会话 ${result.data}，伴侣：${selectedRole.value.nick_name}`)
+          await getSessionList()
+        } else {
+          errorMsg.value = `创建会话失败：${(result && result.message) || JSON.stringify(result)}`
+        }
+      } catch (err) {
+        console.error('创建会话失败：', err)
+        errorMsg.value = `创建会话失败：${err.message}`
+      } finally {
+        creating.value = false
+      }
+    }
+
+    // 4. 加载会话内容 GET /session/{session_name}/messages
+    //    data 是对象：{nick_name, nature, session_name, messages:[{role,content}]}
+    const loadSessionMsg = async (sessionName) => {
+      currentSessionId.value = sessionName
+      msgList.value = []
+      sessionDetail.value = {}
+      try {
+        const result = await request(`/session/${encodeURIComponent(sessionName)}/messages`)
+        if (!result || result.code !== 200) {
+          pushMsg('system', `加载失败：${(result && result.message) || '未知错误'}`)
+          return
+        }
+        const data = result.data || {}
+        sessionDetail.value = { nick_name: data.nick_name, nature: data.nature }
+        const messages = Array.isArray(data.messages) ? data.messages : []
+        if (!messages.length) {
+          pushMsg('system', `会话 ${sessionName} 暂无消息，先选个角色发一条吧`)
+          return
+        }
+        messages.forEach(m => pushMsg(m.role === 'user' ? 'user' : 'ai', m.content))
+      } catch (err) {
+        console.error('会话内容加载失败：', err)
+        if (err.status === 404) {
+          pushMsg('system', '会话不存在（后端返回 404）')
+        } else {
+          errorMsg.value = `会话内容加载失败：${err.message}`
+        }
+      }
+    }
+
+    // 5. 删除会话 DELETE /session/{session_name}/messages
+    //    两段式确认：第一次点击变红显示“再点确认”，第二次点击才真正删除
+    //    不用 confirm / 不用弹窗，任何环境（含 iframe 预览）都不会被拦截
+    const onDeleteClick = (sessionName) => {
+      if (!sessionName || deleting.value) return
+      if (pendingDelete.value === sessionName) {
+        clearTimeout(pendingTimer)
+        pendingDelete.value = ''
+        doDelete(sessionName)
+      } else {
+        pendingDelete.value = sessionName
+        clearTimeout(pendingTimer)
+        pendingTimer = setTimeout(() => { pendingDelete.value = '' }, 4000)
+      }
+    }
+
+    const doDelete = async (sessionName) => {
+      deleting.value = sessionName
+      try {
+        const result = await request(`/session/${encodeURIComponent(sessionName)}/messages`, {
+          method: 'DELETE'
+        })
+        if (result && result.code === 200) {
+          if (currentSessionId.value === sessionName) {
+            currentSessionId.value = null
+            sessionDetail.value = {}
+            msgList.value = []
+          }
+          pushMsg('system', `会话【${sessionName}】已删除`)
+          await getSessionList()
+        } else {
+          pushMsg('system', `删除失败：${(result && result.message) || '未知错误'}`)
+        }
+      } catch (err) {
+        console.error('删除会话异常：', err)
+        if (err.status === 404) {
+          pushMsg('system', '会话不存在，可能已被删除，正在刷新列表')
+          await getSessionList()
+        } else {
+          errorMsg.value = `删除失败：${err.message}`
+        }
+      } finally {
+        // 无论成功、失败还是超时，都强制复位，按钮不会再卡在“删除中”
+        deleting.value = ''
+      }
+    }
+
+    // 6. 发送消息 POST /chat（后端尚未实现，404 时给出明确提示）
+    const handleSend = async () => {
+      const content = inputText.value.trim()
+      if (!content || sending.value) return
+      if (!currentSessionId.value) {
+        errorMsg.value = '请先新建一个对话'
+        return
+      }
+      if (!selectedRoleId.value) {
+        errorMsg.value = '请先选择角色'
+        return
+      }
+
+      pushMsg('user', content)
+      inputText.value = ''
+      sending.value = true
+
+      try {
+        const result = await request('/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            session_name: currentSessionId.value,
+            message: content,
+            nick_name: selectedRole.value.nick_name,
+            nature: selectedRole.value.nature,
+          })
+        })
+        // 后端 /chat 的 data 是纯字符串，不是 {reply} 对象，这里两种都要兼容
+        if (result && result.code === 200) {
+          const d = result.data
+          const reply = typeof d === 'string' ? d : (d && (d.reply || d.content))
+          pushMsg('ai', reply || '(AI 本次没有返回内容)')
+        } else {
+          pushMsg('system', `发送失败：${(result && result.message) || '未知错误'}`)
+        }
+      } catch (err) {
+        console.error('发送失败：', err)
+        if (err.status === 404) {
+          pushMsg('system', '会话不存在或接口未实现（404）')
+        } else if (err.status === 422) {
+          pushMsg('system', `参数校验失败：${err.message}`)
+        } else {
+          pushMsg('system', `发送失败：${err.message}`)
+        }
+      } finally {
+        sending.value = false
+      }
+    }
+
+    onMounted(() => {
+      fetchRoleList()
+      getSessionList()
+    })
+
+    return {
+      roleList, selectedRoleId,
+      sessionList, currentSessionId, sessionDetail,
+      msgList, inputText,
+      errorMsg, sending, creating, deleting, chatBox,
+      pendingDelete, onDeleteClick,
+      createNewSession, loadSessionMsg, handleSend
+    }
+  }
+}).mount('#app')
+</script>
+</body>
+</html>
