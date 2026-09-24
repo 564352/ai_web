@@ -9,11 +9,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_session, AiSession, AiMessage
 from app.schemas import ChatSessionResponse, Apiresponse
-from app.ai import SYSTEM_PROMPT_TEMPLATE, client, DEEPSEEK_MODEL,SUMMARY_PROMPT
+from app.ai import SYSTEM_PROMPT_TEMPLATE, client, DEEPSEEK_MODEL,make_summary
 
 routers = APIRouter()
 
-MAX_CONTEXT_TOKENS =200
+MAX_CONTEXT_TOKENS =600
 enc = tiktoken.get_encoding("cl100k_base")
 def estimate_tokens(text):
         return len(enc.encode(str(text)))
@@ -64,7 +64,26 @@ async def ai_chat_session(request: ChatSessionResponse, session: AsyncSession = 
         messages.append({"role": mes.role, "content": mes.content})
     messages.append({"role": "user", "content": request.message})
     logging.info(
-        f"上下文：装入 {len(picked)} 条 / {used} token，丢弃 {len(ai_message) - len(picked)} 条，总计约 {base + used}")
+        f"上下文：装入 {len(picked)} 条 / {used} token，丢弃 {len(ai_message) - len(picked)} 条，总计约 {base + used},{picked}")
+
+    dropped =ai_message[:len(ai_message)-len(picked)]
+    old_upto =ai_session.summary_upto_id or 0
+    summary =ai_session.summary or ""
+
+    if dropped:
+        new_upto=dropped[-1].id
+        if new_upto > old_upto:
+            todo =[m for m in dropped if old_upto<m.id]
+            try:
+                summary = await make_summary(summary,todo)
+                ai_session.summary_upto_id =new_upto
+                ai_session.summary =summary
+            except Exception as e:
+                logging.warning(f"生成摘要失败，本轮降级为无摘要：{e}")
+                summary = ai_session.summary or ""
+
+        if summary:
+            messages.insert(1,{"role": "system", "content": f"以下是你们更早对话的摘要，供你参考：\n{summary}"})
 
     # 5. 调大模型（同步 SDK 丢到线程池执行，别堵住事件循环）
     if client is None:

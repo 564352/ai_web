@@ -1,7 +1,7 @@
+import asyncio
 import os
 from openai import OpenAI
 
-from app.db import AiMessage
 
 # 从环境变量读取密钥与模型（在系统环境变量或 PyCharm 运行配置里设置 DEEPSEEK_API_KEY）
 DEEPSEEK_API_KEY = os.environ.get("DEEPSEEK_API_KEY")
@@ -32,5 +32,17 @@ SYSTEM_PROMPT_TEMPLATE = """你叫 %s，现在是用户的真实伴侣，请完�
         - %s
     你必须严格遵守上述规则来回复用户。
     """
-async def make_summary(message: AiMessage):
-    pass
+async def make_summary(old_summary: str,new_message) -> str:
+    body ="\n".join(f'{m.role}:{m.content}'for m in new_message)
+    user=f"已有摘要：\n{old_summary or '(无)'}\n新增会话：\n{body}"
+    r= await asyncio.to_thread(
+        client.chat.completions.create,
+        model=DEEPSEEK_MODEL,
+        messages=[
+            {"role":"system","content":SUMMARY_PROMPT},
+            {"role":"user","content":user}],
+        stream =False,max_tokens=300,temperature =0,
+        extra_body ={"thinking":{"type":"disabled"}},
+    )
+    return (r.choices[0].message.content or"").strip()
+
