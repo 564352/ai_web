@@ -13,7 +13,7 @@ SUMMARY_PROMPT = """把下面的对话压缩成一段不超过200字的中文摘
 用户的姓名/年龄/城市/职业、喜好与禁忌、已经发生的关键事件、AI答应过的事。
 只输出摘要正文，不要任何解释。"""
 try:
-    client = OpenAI(api_key=DEEPSEEK_API_KEY, base_url=DEEPSEEK_BASE_URL)
+    client = OpenAI(api_key=DEEPSEEK_API_KEY, base_url=DEEPSEEK_BASE_URL,timeout=30)
 except Exception as _e:  # 没配 Key 时不要在导入期就把整个服务搞崩，留到调用时再提示
     client = None
 
