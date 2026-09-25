@@ -29,13 +29,14 @@ SCRIPT = [
     "学得还行，就是有点累",
 ]
 
-
+#创建会话
 r =httpx.post(f"{BASE}/session",json={"nick_name":NICK,"nature":NATURE},timeout=10,trust_env=False)
 body=r.json()
 if body["code"]!=200:
     raise SystemExit(f"建立会话失败：{body}")
 session_name = body["data"]
 print("本轮会话：",session_name)
+#传数据给ai交互
 def send(text, idx):
     t0 = time.time()
     r = httpx.post(f"{BASE}/chat", json={
@@ -52,9 +53,10 @@ def send(text, idx):
     print(f"[{idx:>2}] {cost:5.1f}s | 我：{text[:22]}")
     print(f"       AI：{reply[:60]}")
     return reply
+#循环调用与ai对话的方法
 for i, text in enumerate(SCRIPT, 1):
     send(text, i)
-
+#验证ai是否能记住埋点
 final_q = "考考你记不记得：我叫什么名字？我家猫叫什么？我下周要去哪个城市出差？"
 reply = send(final_q, 21)
 
