@@ -13,7 +13,7 @@ from app.ai import SYSTEM_PROMPT_TEMPLATE, client, DEEPSEEK_MODEL,make_summary
 
 routers = APIRouter()
 
-MAX_CONTEXT_TOKENS =600
+MAX_CONTEXT_TOKENS =800
 enc = tiktoken.get_encoding("cl100k_base")
 def estimate_tokens(text):
         return len(enc.encode(str(text)))
