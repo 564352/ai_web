@@ -53,4 +53,4 @@ async def delete_session_info(session_name: str, session: AsyncSession = Depends
     await session.execute(delete(AiSession).where(AiSession.session_name == session_name))
     await session.commit()
     logging.info(f"删除会话 {session_name}，连带 {res1.rowcount} 条消息")
-    return Apiresponse(code=200,message="删除成功",data=None)
+    return Apiresponse(code=200,message="删除成功",data=session_name)

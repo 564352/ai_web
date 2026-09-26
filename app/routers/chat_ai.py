@@ -13,7 +13,7 @@ from app.ai import SYSTEM_PROMPT_TEMPLATE, client, DEEPSEEK_MODEL,make_summary
 
 routers = APIRouter()
 
-MAX_CONTEXT_TOKENS =4000
+MAX_CONTEXT_TOKENS =2000
 enc = tiktoken.get_encoding("cl100k_base")
 def estimate_tokens(text):
         return len(enc.encode(str(text)))
@@ -73,8 +73,9 @@ async def ai_chat_session(request: ChatSessionResponse, session: AsyncSession = 
             messages.insert(1, {"role": "system", "content": f"以下是你们更早对话的摘要，供你参考：\n{summary}"})
 
     if client is  None:
-        logging.error("大模型调用失败")
-        return Apiresponse(code=500,message="调用失败",data=None)
+        logging.error("未检测到 DEEPSEEK_API_KEY，请在环境变量或 PyCharm 运行配置里设置后重启服务")
+        return Apiresponse(code=500,message="未检测到 DEEPSEEK_API_KEY，请在环境变量或 PyCharm 运行配置里设置后重启服务",data=None)
+    # 调大模型（同步 SDK 丢到线程池执行，别堵住事件循环）
     try:
         response = await asyncio.wait_for(
             asyncio.to_thread(
@@ -93,11 +94,12 @@ async def ai_chat_session(request: ChatSessionResponse, session: AsyncSession = 
     except Exception as e:
         logging.error(f"调用大模型失败：{e}", exc_info=True)
         return Apiresponse(code=502, message=f"大模型调用失败：{e}", data=None)
-    ai_response =response.choices[0].message.content
+    ai_response =response.choices[0].message.content if response.choices else None
     if not ai_response:
         ai_response ="(AI 本次没有返回内容，请再说一句试试)"
-    session.add(AiMessage(session_id=ai_sessions.id,role ="user",content=request.message,create_time=datetime.now()))
-    session.add(AiMessage(session_id=ai_sessions.id,role ="assistant",content=ai_response,create_time=datetime.now()))
+    date =datetime.now()
+    session.add(AiMessage(session_id=ai_sessions.id,role ="user",content=request.message,create_time=date))
+    session.add(AiMessage(session_id=ai_sessions.id,role ="assistant",content=ai_response,create_time=date))
     ai_sessions.nick_name =nick_name
     ai_sessions.nature =nature
     try:
