@@ -563,7 +563,7 @@ createApp({
       }
     }
 
-    // 6. 发送消息 POST /chat（后端尚未实现，404 时给出明确提示）
+    // 6. 发送消息 POST /chat/stream（SSE 流式，边收边渲染；非 2xx 时后端返回的是普通 JSON，不是流）
     const handleSend = async () => {
       const content = inputText.value.trim()
       if (!content || sending.value) return
@@ -581,7 +581,7 @@ createApp({
       sending.value = true
 
       try {
-        const result = await request('/chat', {
+        const res = await fetch(`${BASE_URL}/chat/stream`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -591,27 +591,41 @@ createApp({
             nature: selectedRole.value.nature,
           })
         })
-        // 后端 /chat 的 data 是纯字符串，不是 {reply} 对象，这里两种都要兼容
-        if (result && result.code === 200) {
-          const d = result.data
-          const reply = typeof d === 'string' ? d : (d && (d.reply || d.content))
-          pushMsg('ai', reply || '(AI 本次没有返回内容)')
-        } else {
-          pushMsg('system', `发送失败：${(result && result.message) || '未知错误'}`)
+
+        // 后端返回 404/500 时给的是普通 JSON，不是流
+        if (!res.ok) {
+          const err = await res.json()
+          pushMsg('system', `发送失败：${err.message || res.status}`)
+          return
+        }
+
+        pushMsg('ai', '')                                       // 先塞一条空气泡
+        const aiMsg = msgList.value[msgList.value.length - 1]   // 拿到它，后面往 content 上追加
+
+        const reader = res.body.getReader()
+        const decoder = new TextDecoder('utf-8')
+        let buffer = ''
+        while (true) {
+          const { done, value } = await reader.read()
+          if (done) break
+          buffer += decoder.decode(value, { stream: true })
+          let idx
+          while ((idx = buffer.indexOf('\n\n')) !== -1) {
+            const line = buffer.slice(0, idx)
+            buffer = buffer.slice(idx + 2)
+            if (line.startsWith('data: ')) {
+              aiMsg.content += JSON.parse(line.slice(6)).content
+            }
+          }
         }
       } catch (err) {
-        console.error('发送失败：', err)
-        if (err.status === 404) {
-          pushMsg('system', '会话不存在或接口未实现（404）')
-        } else if (err.status === 422) {
-          pushMsg('system', `参数校验失败：${err.message}`)
-        } else {
-          pushMsg('system', `发送失败：${err.message}`)
-        }
+        pushMsg('system', `发送失败：${err.message}`)
       } finally {
         sending.value = false
       }
     }
+
+
 
     onMounted(() => {
       fetchRoleList()

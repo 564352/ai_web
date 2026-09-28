@@ -1,5 +1,6 @@
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 from urllib.request import Request
 import uvicorn
 from fastapi import FastAPI
@@ -12,8 +13,9 @@ from app.routers import preset_routers,sessions_routers,ai_routers
 
 logging.basicConfig(level=logging.INFO,
                     format='%(asctime)s  - %(levelname)s - [%(filename)s:%(lineno)d]-%(message)s',
-                    handlers=[logging.FileHandler('app.log','a',encoding='UTF-8'),logging.StreamHandler()]
+                    handlers=[logging.FileHandler(Path(__file__).parent / 'app.log', 'a', encoding='UTF-8'),logging.StreamHandler()]
                     )
+logging.getLogger("sqlalchemy.engine").setLevel(logging.WARNING)
 @asynccontextmanager
 async def start_and_stop(_):
     logging.info("服务器启动了，开始创建engin引擎，初始化数据库连接池")
