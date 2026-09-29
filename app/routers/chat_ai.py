@@ -9,6 +9,7 @@ from app.db import get_session, AiMessage
 from app.schemas import ChatSessionResponse, Apiresponse
 from app.ai import  client, DEEPSEEK_MODEL
 from app.services import build_context
+from app.tools import TOOL_REGISTRY,TOOLS_SCHEMA
 routers = APIRouter()
 
 
@@ -25,30 +26,56 @@ async def ai_chat_session(request: ChatSessionResponse, session: AsyncSession = 
         logging.error("未检测到 DEEPSEEK_API_KEY，请在环境变量或 PyCharm 运行配置里设置后重启服务")
         return Apiresponse(code=500,message="未检测到 DEEPSEEK_API_KEY，请在环境变量或 PyCharm 运行配置里设置后重启服务",data=None)
     # 调大模型（同步 SDK 丢到线程池执行，别堵住事件循环）
+    ai_response = None
     try:
-        response = await asyncio.wait_for(
-            asyncio.to_thread(
+
+        for _ in range(3):
+            response = await asyncio.wait_for(
+                asyncio.to_thread(
                 client.chat.completions.create,
                 model=DEEPSEEK_MODEL,
                 messages=messages,
                 stream=False,
                 extra_body={"thinking": {"type": "disabled"}},
                 max_tokens=500,
+                tools = TOOLS_SCHEMA,
             ),
             timeout=30  # 30秒超时
         )
+            msg = response.choices[0].message
+            if not msg.tool_calls:
+                ai_response = msg.content
+                break
+            messages.append({"role":"assistant","content":msg.content or "","tool_calls":msg.tool_calls})
+            for tc in msg.tool_calls:
+                fn = TOOL_REGISTRY.get(tc.function.name)  # ① 名字 → 真函数
+                args = json.loads(tc.function.arguments or "{}")  # ② 字符串 → 字典
+
+                if fn is None:  # ③ 防模型瞎编名字
+                    result = f"没有名为 {tc.function.name} 的工具"
+                else:
+                    try:
+                        result = fn(**args)  # 执行
+                    except Exception as e:
+                        result = f"工具执行失败：{e}"  # 出错也别崩
+
+                messages.append({  # ④ 每个 tc 回填一条
+                    "role": "tool",
+                    "tool_call_id": tc.id,
+                    "name": tc.function.name,
+                    "content": str(result),  # 保证是字符串
+                })
     except asyncio.TimeoutError:
         logging.error("大模型调用超时")
         return Apiresponse(code=502, message="大模型调用超时", data=None)
     except Exception as e:
         logging.error(f"调用大模型失败：{e}", exc_info=True)
         return Apiresponse(code=502, message=f"大模型调用失败：{e}", data=None)
-    ai_response =response.choices[0].message.content if response.choices else None
     if not ai_response:
-        ai_response ="(AI 本次没有返回内容，请再说一句试试)"
-    date =datetime.now()
-    session.add(AiMessage(session_id=ai_sessions.id,role ="user",content=request.message,create_time=date))
-    session.add(AiMessage(session_id=ai_sessions.id,role ="assistant",content=ai_response,create_time=date))
+        ai_response = "(AI 本次没有返回内容，请再说一句试试)"
+    date = datetime.now()
+    session.add(AiMessage(session_id=ai_sessions.id, role="user", content=request.message, create_time=date))
+    session.add(AiMessage(session_id=ai_sessions.id, role="assistant", content=ai_response, create_time=date))
     ai_sessions.nick_name =nick_name
     ai_sessions.nature =nature
     try:
@@ -98,8 +125,8 @@ async def ai_session_stream(request: ChatSessionResponse, session: AsyncSession 
         ai_response = "".join(full)
         if not ai_response:
             ai_response = "(AI 本次没有返回内容，请再说一句试试)"
-        date =datetime.now()
-        session.add(AiMessage(session_id=ai_sessions.id,role ="user",content=request.message,create_time=date))
+        date = datetime.now()
+        session.add(AiMessage(session_id=ai_sessions.id, role="user", content=request.message, create_time=date))
         session.add(AiMessage(session_id=ai_sessions.id, role="assistant", content=ai_response, create_time=date))
         ai_sessions.nick_name = nick_name
         ai_sessions.nature = nature
