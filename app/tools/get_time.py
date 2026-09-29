@@ -13,7 +13,6 @@ def get_time()->str:
         "time" : now.strftime("%H:%M:%S"),
         "week" : week_cn,
         "full_date" : f"{now.strftime('%Y/%m/%d  %H:%M:%S')} {week_cn}"},ensure_ascii=False)
-print(get_time())
 GET_TIME = {
     "type" : "function",
     "function" : {
