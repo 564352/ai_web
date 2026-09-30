@@ -55,8 +55,9 @@ async def ai_chat_session(request: ChatSessionResponse, session: AsyncSession = 
                     result = f"没有名为 {tc.function.name} 的工具"
                 else:
                     try:
-                        result = fn(**args)  # 执行
+                        result = await asyncio.to_thread(fn, **args) # 执行
                     except Exception as e:
+                        logging.error(f"工具 {tc.function.name} 执行失败：{type(e).__name__}: {e}", exc_info=True)
                         result = f"工具执行失败：{e}"  # 出错也别崩
 
                 messages.append({  # ④ 每个 tc 回填一条
