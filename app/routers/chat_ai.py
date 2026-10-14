@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import json
+from collections import defaultdict
 from datetime import datetime
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -10,6 +11,8 @@ from app.schemas import ChatSessionResponse, Apiresponse
 from app.ai import  client, DEEPSEEK_MODEL
 from app.services import build_context
 from app.tools import TOOL_REGISTRY,TOOLS_SCHEMA
+from test_stream_fc_demo import tool_calls
+
 routers = APIRouter()
 
 
@@ -97,31 +100,72 @@ async def ai_session_stream(request: ChatSessionResponse, session: AsyncSession 
     if client is  None:
         logging.error("未检测到 DEEPSEEK_API_KEY，请在环境变量或 PyCharm 运行配置里设置后重启服务")
         return Apiresponse(code=500,message="未检测到 DEEPSEEK_API_KEY，请在环境变量或 PyCharm 运行配置里设置后重启服务",data=None)
-    try:
-        stream = await asyncio.to_thread(
-            client.chat.completions.create,
-            model=DEEPSEEK_MODEL,
-            messages=messages,
-            stream=True,  # ← 唯一和 /chat 的区别
-            extra_body={"thinking": {"type": "disabled"}},
-            max_tokens=500,
-            timeout=30,  # ← SDK 层超时，能真断连
-        )
-    except Exception as e:
-        logging.error(f"调用大模型失败：{e}", exc_info=True)
-        return Apiresponse(code=502, message="AI 暂时没响应，请稍后再试", data=None)
 
     async def event_gen():
-        full = []
-        while True:
-            chunk = await asyncio.to_thread(next, stream, None)  # stream 耗尽时返回 None
-            if chunk is None:
-                break
-            delta = chunk.choices[0].delta.content if chunk.choices else None
-            if not delta:  # 结束前的空 delta 必须跳过，否则拼出 "None"
+        for turn in range(3):
+            full = []
+            try:
+                stream = await asyncio.to_thread(
+                client.chat.completions.create,
+                model=DEEPSEEK_MODEL,
+                messages=messages,
+                stream=True,  # ← 唯一和 /chat 的区别
+                extra_body={"thinking": {"type": "disabled"}},
+                max_tokens=500,
+                tools=TOOLS_SCHEMA,
+                timeout=30,  # ← SDK 层超时，能真断连
+            )
+            except Exception as e:
+                logging.error(f"调用大模型失败：{e}", exc_info=True)
+                return
+            calls = defaultdict(lambda: {"id": None, "name": None, "arguments": ""})  # ② 按 index 分组
+            while True:
+                chunk = await asyncio.to_thread(next, stream, None)  # stream 耗尽时返回 None
+                if chunk is None:
+                    break
+                if not chunk.choices:
                     continue
-            full.append(delta)
-            yield f"data: {json.dumps({'content': delta}, ensure_ascii=False)}\n\n"
+                d = chunk.choices[0].delta
+                if d.content:  # 文字：直接打印（event_gen 里换成 yield）
+                    yield f"data: {json.dumps({'content': d.content}, ensure_ascii=False)}\n\n"
+                    full.append(d.content)
+                if d.tool_calls:  # 工具：分片累积
+                    for tc in d.tool_calls:
+                        b = calls[tc.index]
+                        if tc.id:                b["id"] = tc.id
+                        if tc.function.name:     b["name"] = tc.function.name
+                        if tc.function.arguments: b["arguments"] += tc.function.arguments
+            # ④ 这一轮有没有要执行的工具？
+            tool_calls = [b for b in calls.values() if b["name"]]
+            if not tool_calls:
+                break
+            # ⑤ 有工具 → 把模型这轮决策记进 messages（手工拼成 OpenAI 要的格式），再逐个执行回填
+            assistant_tool_calls = [
+                {"id": b["id"], "type": "function",
+                    "function": {"name": b["name"], "arguments": b["arguments"]}}
+                for b in tool_calls
+                    ]
+            messages.append({
+                    "role": "assistant",
+                    "content": "".join(full),
+                    "tool_calls": assistant_tool_calls,  # 不带这一步，下一轮模型不知道调过工具
+            })
+            for b in tool_calls:
+                fn = TOOL_REGISTRY.get(b["name"])
+                try:
+                    args = json.loads(b["arguments"] or "{}")
+                except json.JSONDecodeError:
+                    args = {}
+                    logging.info("工具参数JSON解析失败")
+                if fn is None:
+                    result = f"没有名为 {b['name']} 的工具"
+                else:
+                    result= await asyncio.to_thread(fn, **args)
+                messages.append({
+                    "role": "tool", "tool_call_id": b["id"],
+                    "name": b["name"], "content": str(result),
+                })
+                logging.info(f"[工具结果] {b['name']}({args}) -> {result}")
         logging.info(f"流式结束，共 {len(full)} 块 / {len(''.join(full))} 字")
         ai_response = "".join(full)
         if not ai_response:
