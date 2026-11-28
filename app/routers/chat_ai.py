@@ -6,12 +6,11 @@ from datetime import datetime
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 from fastapi.responses import StreamingResponse
-from app.db import get_session, AiMessage
+from app.db import get_session, AiMessage,TokenUsage
 from app.schemas import ChatSessionResponse, Apiresponse
 from app.ai import  client, DEEPSEEK_MODEL
 from app.services import build_context
 from app.tools import TOOL_REGISTRY,TOOLS_SCHEMA
-from test_stream_fc_demo import tool_calls
 
 routers = APIRouter()
 
@@ -53,7 +52,6 @@ async def ai_chat_session(request: ChatSessionResponse, session: AsyncSession = 
             for tc in msg.tool_calls:
                 fn = TOOL_REGISTRY.get(tc.function.name)  # ① 名字 → 真函数
                 args = json.loads(tc.function.arguments or "{}")  # ② 字符串 → 字典
-
                 if fn is None:  # ③ 防模型瞎编名字
                     result = f"没有名为 {tc.function.name} 的工具"
                 else:
@@ -80,6 +78,15 @@ async def ai_chat_session(request: ChatSessionResponse, session: AsyncSession = 
     date = datetime.now()
     session.add(AiMessage(session_id=ai_sessions.id, role="user", content=request.message, create_time=date))
     session.add(AiMessage(session_id=ai_sessions.id, role="assistant", content=ai_response, create_time=date))
+    session.add(TokenUsage(
+        session_id=ai_sessions.id,
+        prompt_tokens=response.usage.prompt_tokens,
+        completion_tokens=response.usage.completion_tokens,
+        total_tokens=response.usage.total_tokens,
+        cache_hit_tokens=response.usage.prompt_cache_hit_tokens,
+        create_time=date,
+    ))
+
     ai_sessions.nick_name =nick_name
     ai_sessions.nature =nature
     try:
@@ -104,6 +111,7 @@ async def ai_session_stream(request: ChatSessionResponse, session: AsyncSession 
     async def event_gen():
         for turn in range(3):
             full = []
+            usage = None
             try:
                 stream = await asyncio.to_thread(
                 client.chat.completions.create,
@@ -113,6 +121,7 @@ async def ai_session_stream(request: ChatSessionResponse, session: AsyncSession 
                 extra_body={"thinking": {"type": "disabled"}},
                 max_tokens=500,
                 tools=TOOLS_SCHEMA,
+                stream_options={"include_usage": True},
                 timeout=30,  # ← SDK 层超时，能真断连
             )
             except Exception as e:
@@ -123,6 +132,8 @@ async def ai_session_stream(request: ChatSessionResponse, session: AsyncSession 
                 chunk = await asyncio.to_thread(next, stream, None)  # stream 耗尽时返回 None
                 if chunk is None:
                     break
+                if chunk.usage is not None:  # ← 必须在 not chunk.choices 之前
+                    usage = chunk.usage
                 if not chunk.choices:
                     continue
                 d = chunk.choices[0].delta
@@ -136,6 +147,15 @@ async def ai_session_stream(request: ChatSessionResponse, session: AsyncSession 
                         if tc.function.name:     b["name"] = tc.function.name
                         if tc.function.arguments: b["arguments"] += tc.function.arguments
             # ④ 这一轮有没有要执行的工具？
+            if usage:
+                session.add(TokenUsage(
+                    session_id=ai_sessions.id,
+                    prompt_tokens=usage.prompt_tokens,
+                    completion_tokens=usage.completion_tokens,
+                    total_tokens=usage.total_tokens,
+                    cache_hit_tokens=usage.prompt_cache_hit_tokens,
+                    create_time=datetime.now(),
+                ))
             tool_calls = [b for b in calls.values() if b["name"]]
             if not tool_calls:
                 break

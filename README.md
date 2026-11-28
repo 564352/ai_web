@@ -10,9 +10,10 @@
 | 会话 CRUD（4 个接口） | 已完成 | ai_message 外键 ON DELETE CASCADE；孤儿消息 0 |
 | 角色预设 | 已完成 | — |
 | F2 SSE 流式输出 | 已完成 | — |
-| F3 Function Calling | 待做  | — |
-| F4 工具集 | 待做  | — |
-| F8 token 统计 | 待做  | — |
+| F3 Function Calling | 已完成 | 闭环跑通：`/chat` + `/chat/stream` 都能调 get_time / weather，多轮工具回填正常 |
+| F4 工具集 | 已完成 | get_time + weather（和风，X-QW-Api-Key）；朝阳/多城市边界已覆盖 |
+| F8 token 统计 | 已完成 | TokenUsage 表落库；`/chat` 每次 1 行，`/chat/stream` 触发工具时 2 行（一次提问两次 API 调用各记一条）；`cache_hit_tokens` 实测 640→768→896 |
+| 50 条用例验收 | 已完成 | 自动化跑 50 条（应调用 / 不该调用 / 边界），功能层面 **50/50 零崩溃**；详见 `docs/50条用例.md` |
 
 ## 二、技术栈
 

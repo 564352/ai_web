@@ -1,5 +1,5 @@
 from datetime import datetime
-from sqlalchemy import Integer, nullsfirst, String, DateTime, Text
+from sqlalchemy import Integer, String, DateTime, Text, ForeignKey
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -45,6 +45,20 @@ class AiSession(Base):
 
     def __repr__(self):
         return f"AiSession(id={self.id}, session_name={self.session_name}, nick_name={self.nick_name}, nature={self.nature}, create_time={self.create_time}, update_time={self.update_time})"
+
+class TokenUsage(Base):
+    __tablename__ = "token_usage"
+    id :Mapped[int] = mapped_column(Integer,primary_key=True,autoincrement=True,comment="主键")
+    session_id:Mapped[int] =mapped_column(Integer,ForeignKey("ai_session.id"),nullable=False,comment="会话ID")
+    prompt_tokens:Mapped[int] =mapped_column(Integer,nullable=False,comment="输入消耗")
+    completion_tokens:Mapped[int] =mapped_column(Integer,nullable=False,comment="输出消耗")
+    total_tokens :Mapped[int] =mapped_column(Integer,nullable=False,comment="总消耗")
+    cache_hit_tokens:Mapped[int] =mapped_column(Integer,nullable=False,default=0,comment="缓存命中")
+    create_time: Mapped[datetime] = mapped_column(DateTime, nullable=False, comment="创建时间")
+
+
+    def __repr__(self):
+        return f"TokenUsage(id ={self.id},session_id ={self.session_id},prompt_tokens ={self.prompt_tokens},completion_tokens={self.completion_tokens},total_tokens={self.total_tokens},cache_hit_tokens={self.cache_hit_tokens},create_time={self.create_time})"
 
 
 

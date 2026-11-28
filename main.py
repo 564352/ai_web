@@ -11,6 +11,7 @@ from app.routers import preset_routers,sessions_routers,ai_routers
 
 
 
+
 logging.basicConfig(level=logging.INFO,
                     format='%(asctime)s  - %(levelname)s - [%(filename)s:%(lineno)d]-%(message)s',
                     handlers=[logging.FileHandler(Path(__file__).parent / 'app.log', 'a', encoding='UTF-8'),logging.StreamHandler()]
@@ -20,6 +21,10 @@ logging.getLogger("sqlalchemy.engine").setLevel(logging.WARNING)
 async def start_and_stop(_):
     logging.info("服务器启动了，开始创建engin引擎，初始化数据库连接池")
     await info_db()
+    from app.db.database import engine  # ← 新增：info_db 之后 engine 才建好
+    from app.db.models import Base  # ← 新增：拿到所有模型
+    async with engine.begin() as conn:  # ← 新增：异步建表写法
+        await conn.run_sync(Base.metadata.create_all)
     yield
     logging.info("服务器关闭了，开始释放资源！")
     await stop_db()
